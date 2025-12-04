@@ -1,9 +1,12 @@
 
 import streamlit as st
 import pandas as pd
-import joblib
 import numpy as np
-import tensorflow as tf
+import requests
+import os
+
+# API Configuration
+API_URL = os.getenv("API_URL", "http://localhost:8888")
 
 # Set page configuration
 st.set_page_config(
@@ -253,14 +256,23 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# Load the model and scaler
+# Load the model and scaler via API
 @st.cache_resource
-def load_model_and_scaler():
-    model = tf.keras.models.load_model('best_mlp.keras')
-    scaler = joblib.load('scaler.joblib')
-    return model, scaler
+def check_api_health():
+    """Check if API is running"""
+    try:
+        response = requests.get(f"{API_URL}/health", timeout=5)
+        return response.status_code == 200
+    except:
+        return False
 
-model, scaler = load_model_and_scaler()
+# Check API connection
+api_healthy = check_api_health()
+
+if not api_healthy:
+    st.error("⚠️ API Server is not running. Please start the FastAPI backend on port 8000")
+    st.info("Run: `python api.py` in a separate terminal")
+    st.stop()
 
 # Feature names (from the original dataset)
 feature_names = [
@@ -332,9 +344,6 @@ with tab1:
                     key=f"input_{feature}"
                 )
     
-    # Convert input data to DataFrame for scaling
-    input_df = pd.DataFrame([input_data])
-    
     # Prediction button with custom styling
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
@@ -342,12 +351,32 @@ with tab1:
     
     if predict_button:
         with st.spinner('🔄 Analyzing data...'):
-            # Scale the input data
-            scaled_input = scaler.transform(input_df)
-            
-            # Make prediction
-            prediction_proba = model.predict(scaled_input, verbose=0)[0][0]
-            prediction_class = (prediction_proba >= 0.5).astype(int)
+            try:
+                # Convert input data to list in the correct order
+                features_list = [input_data[feature] for feature in feature_names]
+                
+                # Make API request for prediction
+                response = requests.post(
+                    f"{API_URL}/predict",
+                    json={"features": features_list},
+                    timeout=30
+                )
+                
+                if response.status_code != 200:
+                    st.error(f"API Error: {response.text}")
+                    st.stop()
+                
+                result = response.json()
+                prediction_class = result["prediction_class"]
+                prediction_proba = result["confidence_score"]
+                
+            except requests.exceptions.ConnectionError:
+                st.error("❌ Cannot connect to API server. Make sure FastAPI is running on port 8888")
+                st.info("Start the API with: `python api.py`")
+                st.stop()
+            except Exception as e:
+                st.error(f"❌ Error: {str(e)}")
+                st.stop()
         
         st.markdown("---")
         st.markdown("<h2 style='text-align: center; color: #3370E7;'>📈 PREDICTION RESULTS</h2>", unsafe_allow_html=True)
@@ -408,7 +437,7 @@ with tab1:
         
         st.markdown("---")
         st.markdown("<h3 style='color: #3370E7;'>📊 Input Data Summary</h3>", unsafe_allow_html=True)
-        st.dataframe(input_df, use_container_width=True)
+        st.dataframe(pd.DataFrame([input_data]), use_container_width=True)
 
 with tab2:
     st.markdown("<h2 style='color: #3370E7;'>📋 Feature Information</h2>", unsafe_allow_html=True)
