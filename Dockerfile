@@ -6,8 +6,9 @@ WORKDIR /app
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
-ENV STREAMLIT_SERVER_PORT=8501
+ENV STREAMLIT_SERVER_PORT=8502
 ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0
+ENV API_URL=http://localhost:8888
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -29,13 +30,13 @@ COPY scaler.joblib .
 COPY README.md .
 
 # Expose ports
-# 8000 for FastAPI
-# 8501 for Streamlit
-EXPOSE 8000 8501
+# 8888 for FastAPI
+# 8502 for Streamlit
+EXPOSE 8888 8502
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD curl -f http://localhost:8888/health || exit 1
 
 # Run both services (FastAPI and Streamlit)
 # Note: In production, run these separately in different containers
